@@ -1,0 +1,37 @@
+project:
+  title: 'PinWeave: Programmable GPIO Engine'
+  author: Yash Solanki
+  discord: ''
+  description: Cycle-controlled programmable GPIO protocol emulator
+  language: Verilog
+  clock_hz: 50000000
+  tiles: 8x4
+  top_module: tt_um_yash_pinweave
+  source_files:
+  - project.v
+pinout:
+  ui[0]: NIBBLE0
+  ui[1]: NIBBLE1
+  ui[2]: NIBBLE2
+  ui[3]: NIBBLE3
+  ui[4]: LOAD_STROBE
+  ui[5]: LOAD_MODE
+  ui[6]: STATUS_SELECT
+  ui[7]: LENGTH_SELECT
+  uo[0]: READBACK0
+  uo[1]: READBACK1
+  uo[2]: READBACK2
+  uo[3]: READBACK3
+  uo[4]: READBACK4
+  uo[5]: READBACK5
+  uo[6]: READBACK6
+  uo[7]: READBACK7
+  uio[0]: GPIO0
+  uio[1]: GPIO1
+  uio[2]: GPIO2
+  uio[3]: GPIO3
+  uio[4]: GPIO4
+  uio[5]: GPIO5
+  uio[6]: GPIO6
+  uio[7]: GPIO7
+yaml_version: 6

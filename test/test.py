@@ -1,0 +1,155 @@
+"""Pin-level tests for RTL and post-synthesis netlist. No hierarchical probes."""
+import sys
+from pathlib import Path
+import random
+import cocotb
+from cocotb.triggers import Timer
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'tools'))
+from assemble import assemble,nibbles
+from programs import uart,uart_rx,spi,i2c,pulse
+
+class Harness:
+    def __init__(self,dut):
+        self.d=dut; self.t=0
+    async def tick(self, host=None, pins=None):
+        if host is not None:self.d.ui_in.value=host
+        if pins is not None:self.d.uio_in.value=pins
+        self.d.clk.value=0
+        await Timer(10,unit='ns')
+        self.d.clk.value=1
+        await Timer(10,unit='ns')
+        self.t+=1
+        return int(self.d.uio_out.value),int(self.d.uio_oe.value),int(self.d.uo_out.value)
+    async def hold(self,n,host=None,pins=None):
+        for _ in range(n):res=await self.tick(host,pins)
+        return res
+    async def reset(self):
+        self.d.ena.value=1;self.d.rst_n.value=0
+        await self.hold(5,0,0)
+        self.d.rst_n.value=1
+        await self.hold(5)
+    async def load(self,words,partial=0,pins=0):
+        await self.hold(5,0x20,pins)
+        for n in nibbles(words)+[0]*partial:
+            await self.hold(4,0x20|n)
+            await self.hold(4,0x30|n)
+        await self.hold(5,0x20|0x80)
+        count=int(self.d.uo_out.value)
+        await self.hold(4,0x40)
+        return count
+    async def finish(self,limit=20000,pins=None):
+        for _ in range(limit):
+            _,_,status=await self.tick(0x40,pins)
+            if status&4:
+                assert status&8==0, f'unexpected fault {status}'
+                _,_,result=await self.hold(4,0,pins)
+                return result
+        raise AssertionError('program did not halt')
+
+def code(p):return assemble('\n'.join(p))
+
+@cocotb.test()
+async def loader_alu_and_faults(dut):
+    h=Harness(dut);await h.reset()
+    rng=random.Random(311)
+    for _ in range(24):
+        a,b,c=[rng.randrange(256) for _ in range(3)]
+        source=f'MOVI r3 {a}\nADDI r3 {b}\nXORI r3 {c}\nSHL r3 2\nEMIT r3\nHALT'
+        words=assemble(source)
+        assert await h.load(words)==len(words)
+        assert await h.finish()==(((a+b)&255)^c)<<2&255
+    assert await h.load(assemble('DRIVE 1 1\nDIR 1 1\nHALT'),partial=1)==3
+    _,oe,status=await h.hold(10,0x40);assert status==12 and oe==0
+    # Exact capacity, and overflow: writes past end are rejected.
+    assert await h.load([1<<19]*127+[0])==128;await h.finish()
+    assert await h.load([0]*129)==128
+    _,oe,status=await h.hold(10,0x40);assert status==12 and oe==0
+    for bad in ([1<<19],[31<<19]):
+        await h.load(bad)
+        _,oe,status=await h.hold(12,0x40);assert status==12 and oe==0
+    # Abort a WAITPIN and return pads to high-Z on reload.
+    await h.load(assemble('DRIVE 1 1\nDIR 1 1\nWAITPIN 2 2\nHALT'))
+    _,oe,status=await h.hold(16,0x40);assert oe==1 and status==1
+    _,oe,_=await h.hold(5,0x20);assert oe==0
+    # Empty program must fault; reset releases pads and clears state.
+    _,oe,status=await h.hold(8,0x40);assert status==12 and oe==0
+    await h.reset()
+    _,oe,status=await h.hold(4,0x40);assert status==0 and oe==0
+
+@cocotb.test()
+async def uart_and_custom_waveforms(dut):
+    h=Harness(dut);await h.reset()
+    for byte in [0,0x55,0xa5,0xff]:
+        await h.load(code(uart(byte)))
+        levels=[]
+        for _ in range(5000):
+            p,d,s=await h.tick(0x40)
+            levels.append(p&1)
+            if s&4:break
+        start=next(i for i in range(1,len(levels)) if levels[i-1]==1 and levels[i]==0)
+        assert [levels[start+434*i+217] for i in range(10)]==[0]+[(byte>>i)&1 for i in range(8)]+[1]
+        assert s==4
+    for byte in [0,0x55,0xa5,0xff]:
+        await h.load(code(uart_rx()),pins=1)
+        await h.hold(20,0x40,1)
+        frame=[0]+[(byte>>i)&1 for i in range(8)]+[1]
+        for bit in frame: await h.hold(434,0x40,bit)
+        assert await h.finish(pins=1)==byte
+    await h.load(code(pulse()))
+    start=None; widths=[]
+    for _ in range(1000):
+        p,d,s=await h.tick(0x40)
+        if p&1 and start is None:start=h.t
+        elif not p&1 and start is not None:widths.append(h.t-start);start=None
+        if s&4:break
+    assert widths==[24,12,24,12,12,24,12,24]
+
+@cocotb.test()
+async def spi_all_modes(dut):
+    h=Harness(dut);await h.reset()
+    for mode in range(4):
+        tx=0xa5;rx=0x96;idle=mode>>1
+        await h.load(code(spi(tx,mode)))
+        prev=idle|8; idx=7; bits=[];edges=[]
+        miso=(rx>>idx)&1
+        for _ in range(1000):
+            p,d,s=await h.tick(0x40,miso<<2)
+            if not p&8 and not prev&8 and (p^prev)&1:
+                edges.append(h.t)
+                sample=(p&1)==(idle if mode&1 else idle^1)
+                if sample:bits.append((p>>1)&1)
+                if mode&1:
+                    if sample:idx-=1
+                    else:miso=(rx>>max(idx,0))&1
+                elif not sample:
+                    idx-=1;miso=(rx>>max(idx,0))&1
+            prev=p
+            if s&4:break
+        assert s==4 and bits==[(tx>>i)&1 for i in range(7,-1,-1)]
+        assert [b-a for a,b in zip(edges,edges[1:])]==[25]*15
+        assert await h.finish()==rx
+
+@cocotb.test()
+async def i2c_open_drain_and_stretch(dut):
+    h=Harness(dut);await h.reset()
+    for ack in [False,True]:
+        await h.load(code(i2c()),pins=3)
+        prev=0; rises=0; bits=[]; stretch=0; stretched=False
+        for _ in range(15000):
+            # Resolve wire-AND from ASIC OE, pullups and target ACK.
+            old=int(dut.uio_oe.value)
+            if old&2 and rises==0 and not stretched:
+                stretch=330;stretched=True
+            target_ack=ack and (rises==8 and old&2 or rises==9 and not old&2)
+            drive=(1 if target_ack else 0)|(2 if stretch else 0)
+            if stretch:stretch-=1
+            p,d,s=await h.tick(0x40,3&~(old|drive))
+            assert p&3==0
+            if prev&2 and not d&2:
+                rises+=1;bits.append(int(not d&1))
+            prev=d
+            if s&4:break
+        assert s==4 and bits[:8]==[(0xa0>>i)&1 for i in range(7,-1,-1)]
+        assert rises==10 and d&3==0
+        assert await h.finish()==(0 if ack else 1)
+
