@@ -1,10 +1,24 @@
 # PinWeave — a programmable protocol-emulator ASIC
 
-**Author:** Yash Solanki (review before publication)  
+**Author:** Yash Solanki  
 **Target:** Tiny Tapeout IHP CMOS5L, 130 nm, 8×4 tiles  
-**Clock:** 50 MHz requested; actual achievable frequency and area are pending hardening.
+**Design clock target:** 50 MHz  
+**Implementation status:** RTL and gate-level simulations passed; GDSII generated; Tiny Tapeout precheck passed. Silicon fabrication has not been completed.
 
 PinWeave is a compact, reprogrammable GPIO microengine for the Jane Street Protocol Emulator ASIC Competition. It contains no UART, SPI or I²C-specific hardware. Instead, software describes pin values, output enables, input sampling, delays, loops and conditional branches. A host can replace the entire program after fabrication.
+
+## Implementation and verification
+
+The baseline design (commit [`b1a844d`](https://github.com/yashsolanki1166/PinWeave-ASIC/commit/b1a844d3f15070cae19d5b44a2709f28731047a7)) completed the Tiny Tapeout IHP CMOS5L flow on 24 December 2026. The following results are recorded in GitHub Actions:
+
+| Check | Result | Evidence |
+|---|---|---|
+| Python firmware/ISA model regression and RTL simulation (Icarus Verilog + cocotb) | Passed | [Test workflow](https://github.com/yashsolanki1166/PinWeave-ASIC/actions/runs/51530604899) |
+| RTL-to-GDSII physical implementation | Passed | [GDS workflow](https://github.com/yashsolanki1166/PinWeave-ASIC/actions/runs/51530604832) |
+| Functional gate-level simulation | Passed | [GDS workflow](https://github.com/yashsolanki1166/PinWeave-ASIC/actions/runs/51530604832) |
+| Tiny Tapeout precheck | Passed | [GDS workflow](https://github.com/yashsolanki1166/PinWeave-ASIC/actions/runs/51530604832) |
+
+The GDS workflow includes the layout render, implementation logs, gate-level test results, precheck reports and submission package. These are pre-silicon results at the verified baseline revision, not measurements from fabricated hardware. See the [submission checklist](docs/submission.md) for the remaining review steps.
 
 ## Architecture
 
@@ -61,12 +75,12 @@ On Windows, WSL is recommended for the HDL flow. The CI workflows are inherited 
 ## Documentation
 
 - [Instruction set, timing and loader](docs/architecture.md)
-- [Verification and observed results](docs/verification.md)
+- [Verification methodology and local model regression](docs/verification.md)
 - [Tiny Tapeout datasheet](docs/info.md)
 - [Submission checklist / write-up](docs/submission.md)
 - [Open-source license](LICENSE)
 
-**Status:** Source package and firmware model regression complete. RTL compile/simulation, synthesis, placement/routing, timing, GDS and precheck have not been run in the local environment. This package is not yet a qualifying competition submission. Do not claim signoff until CI evidence is available.
+**Competition status:** PinWeave is a pre-silicon design candidate with successful baseline CI validation. The final competition submission, selection and fabrication are separate milestones; none is claimed here.
 
 Template: https://github.com/TinyTapeout/ttihp-verilog-template  
 Source revision: `3b87b05b738e62103995470f655c4d218d6407fb`. Apache-2.0 license retained.  
