@@ -1,0 +1,25 @@
+; SPI mode 0, four bytes under one CS. SCLK=1 MOSI=2 CS_N=3.
+DRIVE 14 8
+DIR 14 14
+MOVI r7 4
+byte: POP r1
+DRIVE 8 0
+CALL send
+EMIT r1
+LOOP r7 byte
+DRIVE 8 8
+HALT
+send: MOVI r2 8
+MOVI r3 0
+OR r3 r1
+bit: MOVI r4 0
+OR r4 r3
+SHR r4 5
+WRITE r4 4
+WAIT 9
+DRIVE 2 2
+WAIT 21
+DRIVE 2 0
+SHL r3 1
+LOOP r2 bit
+RET

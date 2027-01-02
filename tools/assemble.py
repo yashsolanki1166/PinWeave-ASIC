@@ -2,13 +2,13 @@
 """PinWeave two-pass assembler, standard library only."""
 from pathlib import Path
 import argparse
-OPS = dict(zip("HALT NOP DRIVE DIR OD WAIT MOVI IN EMIT ANDI ORI XORI SHL SHR ADDI OR JMP JNZ JZ WAITPIN WRITE HOST AND XOR".split(), range(24)))
-NONE = {"HALT","NOP"}
+OPS = dict(zip("HALT NOP DRIVE DIR OD WAIT MOVI IN EMIT ANDI ORI XORI SHL SHR ADDI OR JMP JNZ JZ WAITPIN WRITE HOST AND XOR PUSH POP SYNC LOOP CALL RET FLAGS".split(), range(31)))
+NONE = {"HALT","NOP","SYNC","RET"}
 MASK = {"DRIVE","DIR","OD","WAITPIN"}
-REG = {"IN","EMIT","HOST"}
+REG = {"IN","EMIT","HOST","PUSH","POP","FLAGS"}
 REGIMM = {"MOVI","ANDI","ORI","XORI","SHL","SHR","ADDI","WRITE"}
 REGREG = {"OR","AND","XOR"}
-BRANCH = {"JMP","JNZ","JZ"}
+BRANCH = {"JMP","JNZ","JZ","LOOP","CALL"}
 
 def assemble(source):
     labels, lines = {}, []
@@ -48,8 +48,8 @@ def assemble(source):
             elif op=='WAIT':
                 assert len(args)==1; arg=num(args[0],65535)
             elif op in BRANCH:
-                assert len(args)==(1 if op=='JMP' else 2)
-                if op!='JMP': a=reg(args[0])
+                assert len(args)==(1 if op in ('JMP','CALL') else 2)
+                if op not in ('JMP','CALL'): a=reg(args[0])
                 arg=num(args[-1],len(lines)-1)
             else: raise ValueError(f'unknown opcode {op}')
             words.append((OPS[op]<<19)|(a<<16)|arg)

@@ -153,3 +153,104 @@ async def i2c_open_drain_and_stretch(dut):
         assert rises==10 and d&3==0
         assert await h.finish()==(0 if ack else 1)
 
+
+def example(name):
+    return assemble((Path(__file__).resolve().parents[1]/'examples'/(name+'.asm')).read_text())
+
+async def pair(h,a,b,pins=0,partial=False):
+    await h.hold(5,0x20,pins)
+    for bank,words in enumerate((a,b)):
+        mode=0x20 | (bank<<6)
+        for n in nibbles(words)+([1] if partial and bank else []):
+            await h.hold(4,mode|n)
+            await h.hold(4,mode|n|16)
+        _,oe,count=await h.hold(5,mode|128)
+        assert oe==0 and count==len(words)
+    await h.hold(4,0x40)
+
+@cocotb.test()
+async def dual_fifo_and_faults(dut):
+    h=Harness(dut)
+    await h.reset()
+    # First fill four slots. B delays, then drains 19 bytes across pointer wraps.
+    b=assemble("""WAIT 80
+    FLAGS r4
+    MOVI r1 19
+    loop: POP r0
+    XOR r0 r1
+    OR r3 r0
+    LOOP r1 loop
+    PUSH r3
+    SYNC
+    DIR 2 2
+    HALT""")
+    # Expect descending sequence, with any mismatch latched by OR.
+    a=assemble("""MOVI r1 19
+    loop: PUSH r1
+    LOOP r1 loop
+    POP r2
+    EMIT r2
+    SYNC
+    DIR 1 1
+    HALT""")
+    await pair(h,a,b)
+    for _ in range(500):
+        _,oe,status=await h.tick(0x40)
+        assert oe in (0,3)
+        if status&4:break
+    assert status==4 and oe==3 and await h.finish()==0
+    for ca,cb in [('DIR 1 1\nHALT','DIR 1 1\nHALT'),
+                  ('RET','HALT'),('HALT','CALL sub\nsub: CALL sub')]:
+        await pair(h,assemble(ca),assemble(cb))
+        _,oe,s=await h.hold(20,0x40)
+        assert oe==0 and s==(44 if ca.startswith('DIR') else 12)
+    await pair(h,assemble('DIR 1 1\nHALT'),[0],partial=True)
+    _,oe,s=await h.hold(12,0x40)
+    assert oe==0 and s==12
+    await pair(h,assemble('POP r0\nHALT'),[0])
+    _,oe,s=await h.hold(25,0x40)
+    assert s==1 and oe==0
+    await pair(h,[0],[0])
+    assert await h.finish()==0
+
+@cocotb.test()
+async def uart_to_spi_bridge(dut):
+    h=Harness(dut)
+    await h.reset()
+    await pair(h,example('bridge_a'),example('bridge_b'),1)
+    expected=[0x00,0x96,0xff,0x53]
+    bits=[]; prev=0; selects=0
+    async def drive(level,n):
+        nonlocal prev,selects
+        for _ in range(n):
+            p,d,s=await h.tick(0x40,level)
+            assert not (s&8) and not (d&1)
+            if prev&8 and not p&8: selects+=1
+            if p&2 and not prev&2:
+                assert d==14 and not p&8
+                bits.append((p>>2)&1)
+            prev=p
+    await drive(1,40)
+    for byte in expected:
+        for b in [0]+[(byte>>i)&1 for i in range(8)]+[1]:
+            await drive(b,434)
+    await drive(1,700)
+    assert bits==[(x>>i)&1 for x in expected for i in range(7,-1,-1)]
+    assert selects==1 and prev&8
+    assert await h.finish(50)==expected[-1]
+    assert (await h.hold(5,1))[2]==expected[-1]
+
+@cocotb.test()
+async def concurrent_jtag_pwm(dut):
+    h=Harness(dut)
+    await h.reset()
+    await pair(h,example('pwm'),example('jtag_reset'))
+    prev=0; tms=[]; rises=[]
+    for i in range(650):
+        p,d,s=await h.tick(0x40)
+        if p&16 and not prev&16:tms.append((p>>5)&1)
+        if p&128 and not prev&128:rises.append(i)
+        prev=p
+    assert s==1 and tms==[1]*5+[0]
+    assert len(rises)>=3 and all(b-a==200 for a,b in zip(rises,rises[1:]))
+    await h.reset()

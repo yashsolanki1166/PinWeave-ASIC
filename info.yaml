@@ -1,5 +1,5 @@
 project:
-  title: 'PinWeave: Programmable GPIO Engine'
+  title: 'PinWeave: Dual GPIO Engines'
   author: Yash Solanki
   discord: ''
   description: Cycle-controlled programmable GPIO protocol emulator
@@ -10,13 +10,13 @@ project:
   source_files:
   - project.v
 pinout:
-  ui[0]: NIBBLE0
+  ui[0]: NIBBLE0_OR_RESULT_BANK
   ui[1]: NIBBLE1
   ui[2]: NIBBLE2
   ui[3]: NIBBLE3
   ui[4]: LOAD_STROBE
   ui[5]: LOAD_MODE
-  ui[6]: STATUS_SELECT
+  ui[6]: BANK_OR_STATUS
   ui[7]: LENGTH_SELECT
   uo[0]: READBACK0
   uo[1]: READBACK1

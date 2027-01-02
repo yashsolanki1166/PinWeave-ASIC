@@ -1,0 +1,7 @@
+; GPIO7, 25 percent duty at 250 kHz
+DIR 128 128
+again: DRIVE 128 128
+WAIT 46
+DRIVE 128 0
+WAIT 144
+JMP again
