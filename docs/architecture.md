@@ -1,5 +1,7 @@
 # Architecture and ISA
 
+For the dual-engine loader, readback and instructions 24–30, see [V2 extensions](dual.md). The following describes each engine in isolation and the legacy A-only interface.
+
 ## Execution model
 
 The instruction store has 128 writable 24-bit words. Fetch and execute each require one rising clock edge. The 8-bit PC and length counter can represent the sentinel 128 and do not wrap back into valid memory. A fetch outside the loaded range causes a fault, stops the engine and releases all pads. The instruction register need not reset because it is only consumed after a valid fetch. The program array is intentionally not reset: no access is allowed beyond the committed length.
@@ -47,7 +49,8 @@ Unspecified fields are zero in assembler output. Arithmetic wraps modulo 256. Sh
 | 21 | HOST rN | Read synchronized dedicated input bus |
 | 22 | AND rN,rM | Register AND |
 | 23 | XOR rN,rM | Register XOR |
-| 24–31 | invalid | Fault, halt and release outputs |
+| 24–30 | V2 | See dual.md |
+| 31 | invalid | Fault, halt and release outputs |
 
 All ordinary instructions retire on every other clock. WAIT N adds N cycles to normal execution, and WAITPIN stays in EXEC until the input condition is met (no timeout). Between adjacent DRIVE instructions there are 2 cycles; if a WAIT N is inserted, there are 4+N. If k ordinary instructions occur between the two transitions along with WAIT N, separation is 4+2k+N. Branches have no additional penalty. At 50 MHz the theoretical minimum consecutive pin-update spacing is 40 ns; actual performance is subject to timing closure and external pad limits.
 

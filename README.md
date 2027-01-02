@@ -1,13 +1,13 @@
-# PinWeave — a programmable protocol-emulator ASIC
+# PinWeave V2 — dual programmable GPIO engines
 
 **Author:** Yash Solanki  
 **Target:** Tiny Tapeout IHP CMOS5L, 130 nm, 8×4 tiles  
 **Design clock target:** 50 MHz  
-**Implementation status:** RTL and gate-level simulations passed; GDSII generated; Tiny Tapeout precheck passed. Silicon fabrication has not been completed.
+**Development branch.** Two independently loaded programs exchange bytes over two four-entry FIFOs. In the [UART-to-SPI demo](docs/dual.md), engine A receives four UART frames and engine B clocks the bytes out under one chip select. The same silicon can instead run PWM alongside JTAG TAP reset.
 
-PinWeave is a compact, reprogrammable GPIO microengine for the Jane Street Protocol Emulator ASIC Competition. It contains no UART, SPI or I²C-specific hardware. Instead, software describes pin values, output enables, input sampling, delays, loops and conditional branches. A host can replace the entire program after fabrication.
+[First V2 RTL regression](https://github.com/yashsolanki1166/PinWeave-ASIC/actions/runs/53307466275) passed seven tests. Check [branch CI](https://github.com/yashsolanki1166/PinWeave-ASIC/actions?query=branch%3Adevelopment-v2) for subsequent tests and physical results. The V1 measurements below apply only to V1.
 
-## Implementation and verification
+## Verified V1 baseline
 
 The baseline design (commit [`b1a844d`](https://github.com/yashsolanki1166/PinWeave-ASIC/commit/b1a844d3f15070cae19d5b44a2709f28731047a7)) completed the Tiny Tapeout IHP CMOS5L flow on 24 December 2026. The following results are recorded in GitHub Actions:
 
@@ -20,20 +20,22 @@ The baseline design (commit [`b1a844d`](https://github.com/yashsolanki1166/PinWe
 
 The GDS workflow includes the layout render, implementation logs, gate-level test results, precheck reports and submission package. These are pre-silicon results at the verified baseline revision, not measurements from fabricated hardware. See the [submission checklist](docs/submission.md) for the remaining review steps.
 
-## Architecture
+## V2 architecture
 
 ```text
- ui[7:0]  ──► synchronizers ─► nibble loader ─► 128 × 24-bit program store
-                                      │                       │
-                                      └─ start/abort ──► fetch/execute
-                                                              │
-             uo[7:0] ◄── status / result / length ◄── 8 × 8-bit registers
-                                                              │
-            uio[7:0] ◄── atomic GPIO data + OE ◄── GPIO micro-operations
-                        two-flop input sync ────────────────► input sample
+       Host nibble bus + bank select
+               |             |
+        128 × 24 A       128 × 24 B
+               |             |
+        Engine A  --4 B--> Engine B
+        8 × 8 reg <--4 B-- 8 × 8 reg
+               |             |
+            GPIO ownership check
+                       |
+                 8 shared pads
 ```
 
-The main design choices are independent GPIO direction/data, a one-instruction open-drain update, a precise 16-bit delay and a pin-match wait. Together they let a program express both push-pull and open-drain buses, as well as event-triggered behavior. The separate load/control bus allows all eight bidirectional pins to remain available for the target protocol. A bounded loader prevents stale instruction execution without resetting the entire memory array.
+See [dual programming guide](docs/dual.md) for the 31-opcode ISA, timing, abort behavior, bank selection and wiring.
 
 ## Demonstrations included
 
@@ -45,7 +47,7 @@ The main design choices are independent GPIO direction/data, a one-instruction o
 | i2c_address | START, one address/write byte, ACK/NACK and STOP, clock stretching | approximately 100 kHz; slightly slower from instruction overhead |
 | pulse | Nonstandard pulse-width telemetry, selectable byte | 12/24-cycle high pulses |
 
-These are deliberately small demonstrations, not complete protocol stacks. UART RX has no FIFO or framing-error flag; I²C does not implement arbitration, multi-byte transactions or a timeout; SPI examples transfer a single byte. Firmware developers can implement additional patterns within the available memory and timing budget.
+The original single-bank examples are deliberately small demonstrations, not complete protocol stacks. UART RX has no FIFO or framing-error flag; the address-only I²C demo omits arbitration and a timeout; SPI examples transfer a single byte. Firmware developers can implement additional patterns within the available memory and timing budget.
 
 ## Quick start
 

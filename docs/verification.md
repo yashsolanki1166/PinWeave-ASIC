@@ -1,3 +1,9 @@
+# V2 development status
+
+See [dual-engine architecture and examples](dual.md). The first V2 RTL run passed seven tests, including queue wraparound, conflict recovery, a UART-to-SPI bridge and concurrent JTAG reset with PWM. Run python tools/check_model.py for 13 model tests, including 50 seeded queue sequences. Run sh formal/check.sh for a bounded 12-step FIFO comparison against a shift queue. The bound covers short traces only. Consult the branch workflow for actual results. OpenAI ChatGPT generated V2 code, tests and documentation.
+
+## Historical V1 notes
+
 # Verification write-up
 
 ## Strategy

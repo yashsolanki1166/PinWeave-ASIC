@@ -254,3 +254,40 @@ async def concurrent_jtag_pwm(dut):
     assert s==1 and tms==[1]*5+[0]
     assert len(rises)>=3 and all(b-a==200 for a,b in zip(rises,rises[1:]))
     await h.reset()
+
+@cocotb.test()
+async def i2c_three_bytes_and_early_nack(dut):
+    h=Harness(dut)
+    await h.reset()
+    for nack in (0,1,2,3):
+        await h.load(example('i2c_write'),pins=3)
+        bits=[]
+        old=0
+        for _ in range(21000):
+            # Change target SDA only in the low phase and hold through SCL high.
+            i=len(bits)+(0 if old&2 else -1)
+            ack=i>=0 and i%9==8 and (i//9+1)!=nack
+            p,d,s=await h.tick(0x40,3&~(old|int(ack)))
+            assert p&3==0 and not s&8
+            if old&2 and not d&2:bits.append(int(not d&1))
+            old=d
+            if s&4:break
+        assert s==4 and d==0 and len(bits)==9*(nack or 3)+1
+        for j,v in enumerate([0xa0,0x12,0x34][:(nack or 3)]):
+            assert bits[9*j:9*j+8]==[(v>>k)&1 for k in reversed(range(8))]
+        assert await h.finish()==int(bool(nack))
+
+@cocotb.test()
+async def manchester_symbols(dut):
+    h=Harness(dut)
+    await h.reset()
+    await h.load(example('manchester'))
+    levels=[]
+    for _ in range(500):
+        p,d,s=await h.tick(0x40)
+        if d&64:levels.append((p>>6)&1)
+        if s&4:break
+    # DIR to first WRITE = five ordinary instructions = ten clocks.
+    halves=[v for i in reversed(range(8)) for v in (1-(0x96>>i&1),0x96>>i&1)]
+    assert s==4 and len(levels)>=410
+    assert levels[10:410]==[v for v in halves for _ in range(25)]

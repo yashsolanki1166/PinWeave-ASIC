@@ -1,0 +1,5 @@
+read_verilog -formal src/project.v formal/fifo.v
+prep -top fifo_proof -flatten
+memory_map
+opt
+sat -seq 12 -set-assumes -prove-asserts -verify -timeout 90

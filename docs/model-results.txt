@@ -3,12 +3,16 @@ test_assembler (__main__.Tests.test_assembler) ... ok
 test_branch_wait (__main__.Tests.test_branch_wait) ... ok
 test_faults (__main__.Tests.test_faults) ... ok
 test_i2c (__main__.Tests.test_i2c) ... ok
+test_i2c_write (__main__.Tests.test_i2c_write) ... ok
+test_manchester (__main__.Tests.test_manchester) ... ok
+test_pair_bridge (__main__.Tests.test_pair_bridge) ... ok
+test_pair_random (__main__.Tests.test_pair_random) ... ok
 test_pulse (__main__.Tests.test_pulse) ... ok
 test_spi (__main__.Tests.test_spi) ... ok
 test_uart (__main__.Tests.test_uart) ... ok
 test_uart_rx (__main__.Tests.test_uart_rx) ... ok
 
 ----------------------------------------------------------------------
-Ran 9 tests in 0.063s
+Ran 13 tests in 0.261s
 
 OK

@@ -1,7 +1,12 @@
 """Reproducible tests of the firmware and independent ISA model."""
 import unittest, random
 from assemble import assemble,nibbles
-from model import Engine
+from model import Engine,run_pair
+from pathlib import Path
+
+def firmware(name):
+    return assemble((Path(__file__).resolve().parents[1]/'examples'/(name+'.asm')).read_text())
+
 from programs import uart,uart_rx,spi,i2c,pulse
 
 def run(source, **kw):
@@ -60,13 +65,6 @@ class Tests(unittest.TestCase):
     def test_i2c(self):
         # Pull-ups and a target that ACKs on the ninth released SCL pulse.
         for byte in [0,0x42,0xa0,255]:
-            class Bus:
-                def __init__(self):self.prev=3;self.rises=0
-                def sample(self,t,p,d):
-                    # WAITPIN calls on high SCL once per bit. Initial idle ignored.
-                    if d&2==0 and self.prev!=t and self.rises<10:
-                        self.rises+=1; self.prev=t
-                    return 2 | (0 if self.rises>=10 else 1)
             # NACK run; independently decode from output-enable transitions.
             e=run(i2c(byte),sample=lambda t,p,d:3&~d)
             self.assertEqual(e.result,1)
@@ -89,5 +87,62 @@ class Tests(unittest.TestCase):
     def test_faults(self):
         self.assertTrue(Engine([31<<19]).run().fault)
         self.assertTrue(Engine([1<<19]).run().fault)
+
+    def test_pair_bridge(self):
+        payload=[0,0x96,255,0x53]
+        frame=[1]*2
+        for value in payload:
+            frame.extend([0]+[(value>>i)&1 for i in range(8)]+[1])
+        def sample(t,p,d):
+            return frame[t//434] if t//434<len(frame) else 1
+        a,b=run_pair(Engine(firmware('bridge_a'),sample),Engine(firmware('bridge_b')))
+        self.assertFalse(a.fault or b.fault)
+        bits=[(p>>2)&1 for t,p,d in b.trace if p&2]
+        self.assertEqual(bits,[(v>>i)&1 for v in payload for i in reversed(range(8))])
+        self.assertEqual((a.result,b.result),(83,83))
+
+    def test_pair_random(self):
+        rng=random.Random(312)
+        for _ in range(50):
+            data=[rng.randrange(256) for i in range(20)]
+            src=''.join(f'MOVI r0 {v}\nPUSH r0\nWAIT {rng.randrange(9)}\n' for v in data)
+            a=Engine(assemble(src+'SYNC\nHALT'))
+            b=Engine(assemble('WAIT 70\n'+''.join(f'POP r0\nXORI r0 {v}\nOR r1 r0\n' for v in data)+'SYNC\nEMIT r1\nHALT'))
+            run_pair(a,b)
+            self.assertFalse(a.fault or b.fault or b.result or b.inbox)
+        a,b=run_pair(*[Engine(assemble('DIR 1 1\nHALT')) for i in range(2)])
+        self.assertTrue(a.fault and b.fault and a.oe==b.oe==0)
+        with self.assertRaises(TimeoutError):
+            run_pair(Engine(assemble('SYNC\nHALT')),Engine([0]),20)
+
+    def test_i2c_write(self):
+        for nack in [0,1,2,3]:
+            e=Engine(firmware('i2c_write'))
+            def bus(t,p,d):
+                if e.words[e.pc-1]>>19==7:
+                    return int(nack==len(edges)//9)
+                return 3&~d
+            e.sample=bus
+            edges=[]; prev=0
+            while not e.done and e.time<25000:
+                e.step()
+                if prev&2 and not e.oe&2:edges.append(int(not e.oe&1))
+                prev=e.oe
+            self.assertTrue(e.done and not e.fault and not e.oe)
+            self.assertEqual(e.result,int(bool(nack)))
+            self.assertEqual(len(edges),9*(nack or 3)+1)
+            for i,byte in enumerate([0xa0,0x12,0x34][:(nack or 3)]):
+                self.assertEqual(edges[9*i:9*i+8],[(byte>>j)&1 for j in reversed(range(8))])
+
+    def test_manchester(self):
+        e=Engine(firmware('manchester'))
+        halves=[]
+        while not e.done and e.time<1000:
+            write=e.words[e.pc]>>19==20
+            t=e.time
+            e.step()
+            if write:halves.append((t,e.pins>>6&1))
+        self.assertEqual([v for t,v in halves],[v for i in reversed(range(8)) for v in (1-(0x96>>i&1),0x96>>i&1)])
+        self.assertEqual([b[0]-a[0] for a,b in zip(halves,halves[1:])],[25]*15)
 
 if __name__=='__main__':unittest.main(verbosity=2)

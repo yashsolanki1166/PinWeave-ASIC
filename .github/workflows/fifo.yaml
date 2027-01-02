@@ -1,0 +1,9 @@
+name: FIFO bounded verification
+on: [push, workflow_dispatch]
+jobs:
+  fifo:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y yosys
+      - run: sh formal/check.sh
